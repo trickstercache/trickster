@@ -21,3 +21,7 @@ You can contact the maintainers using the `@trickstercache/maintainers` handle i
 Additional community members comprise our Reviewers team, who may review and approve PRs, but otherwise do not maintain the project. Reviewers are generally engaged in a PR by a Maintainer seeking input or binding approval from someone with additional expertise in the PR's technical domain. Refer to the [@trickstercache/reviewers](https://github.com/orgs/trickstercache/teams/reviewers/members) team for a list of our Reviewers.
 
 You can tag all reviewers in issues/commits/PR's using the `@trickstercache/reviewers` handle.
+
+## Becoming a Reviewer or Maintainer
+
+The [Contributor Ladder](./CONTRIBUTOR_LADDER.md) describes each role in the project and the path a contributor follows to become a Reviewer or Maintainer.
