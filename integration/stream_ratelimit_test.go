@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -34,6 +35,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+const streamRatePrefix = "rl-it-stream-"
+
+// limiters outlive a daemon by name, so each run names its own and leaves no spent budget to the next
+var streamRateRuns atomic.Uint64
 
 func TestStreamRateLimit(t *testing.T) {
 	if testing.Short() {
@@ -89,6 +95,9 @@ backends:
     origin_url: udp://` + udpOrigin + `
     listener_names: [rl-it-stream-udp]
 `
+	run := fmt.Sprintf("%s%d-", streamRatePrefix, streamRateRuns.Add(1))
+	data = strings.ReplaceAll(data, streamRatePrefix, run)
+	tcpLimiter, countLimiter, udpLimiter := run+"tcp", run+"count", run+"udp"
 	path := filepath.Join(t.TempDir(), "trickster.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 	release()
@@ -98,7 +107,7 @@ backends:
 	waitForTrickster(t, metricsAddr)
 
 	tcpAddr := fmt.Sprintf("127.0.0.1:%d", ports[3])
-	limited := streamRateDecisions(t, metricsAddr, "rl-it-stream-tcp", "limited")
+	limited := streamRateDecisions(t, metricsAddr, tcpLimiter, "limited")
 	conn := dialStream(t, tcpAddr)
 	if _, err := conn.Write([]byte("one\n")); err != nil {
 		t.Fatal(err)
@@ -106,18 +115,20 @@ backends:
 	reply, err := bufio.NewReader(conn).ReadString('\n')
 	require.NoError(t, err)
 	require.Equal(t, "echo:one\n", reply)
-	refused, err := net.DialTimeout("tcp", tcpAddr, time.Second)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = refused.Close() })
-	_ = refused.SetReadDeadline(time.Now().Add(3 * time.Second))
-	_, err = refused.Read(make([]byte, 1))
+	// the refusal is a reset, which reaches a slow dialer before its connect returns and a fast one on its read
+	refused, err := net.DialTimeout("tcp", tcpAddr, streamDialTimeout)
+	if err == nil {
+		t.Cleanup(func() { _ = refused.Close() })
+		_ = refused.SetReadDeadline(time.Now().Add(streamReplyWait))
+		_, err = refused.Read(make([]byte, 1))
+	}
 	require.ErrorIs(t, err, syscall.ECONNRESET)
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		assert.Greater(collect, streamRateDecisions(t, metricsAddr, "rl-it-stream-tcp", "limited"), limited)
+		assert.Greater(collect, streamRateDecisions(t, metricsAddr, tcpLimiter, "limited"), limited)
 	}, 5*time.Second, 50*time.Millisecond)
 
 	countAddr := fmt.Sprintf("127.0.0.1:%d", ports[4])
-	counted := streamRateDecisions(t, metricsAddr, "rl-it-stream-count", "counted")
+	counted := streamRateDecisions(t, metricsAddr, countLimiter, "counted")
 	for _, msg := range []string{"a\n", "b\n"} {
 		c := dialStream(t, countAddr)
 		_, err := c.Write([]byte(msg))
@@ -127,19 +138,16 @@ backends:
 		require.Equal(t, "echo:"+msg, got)
 	}
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		assert.Greater(collect, streamRateDecisions(t, metricsAddr, "rl-it-stream-count", "counted"), counted)
+		assert.Greater(collect, streamRateDecisions(t, metricsAddr, countLimiter, "counted"), counted)
 	}, 5*time.Second, 50*time.Millisecond)
 
 	udpAddr := fmt.Sprintf("127.0.0.1:%d", udpPorts[0])
-	udpLimited := streamRateDecisions(t, metricsAddr, "rl-it-stream-udp", "limited")
+	udpLimited := streamRateDecisions(t, metricsAddr, udpLimiter, "limited")
 	first, err := net.Dial("udp", udpAddr)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = first.Close() })
-	_, err = first.Write([]byte("one"))
-	require.NoError(t, err)
-	_ = first.SetReadDeadline(time.Now().Add(3 * time.Second))
 	buf := make([]byte, 32)
-	n, err := first.Read(buf)
+	n, err := udpExchange(first, "one", buf)
 	require.NoError(t, err)
 	require.Equal(t, "echo:one", string(buf[:n]))
 	other, err := net.Dial("udp", udpAddr)
@@ -152,7 +160,7 @@ backends:
 		t.Fatal("a second udp session was relayed")
 	}
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		assert.Greater(collect, streamRateDecisions(t, metricsAddr, "rl-it-stream-udp", "limited"), udpLimited)
+		assert.Greater(collect, streamRateDecisions(t, metricsAddr, udpLimiter, "limited"), udpLimited)
 	}, 5*time.Second, 50*time.Millisecond)
 }
 
@@ -165,8 +173,9 @@ func streamRateDecisions(t *testing.T, metricsAddr, limiter, result string) floa
 
 func dialStream(t *testing.T, addr string) net.Conn {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp", addr, time.Second)
+	conn, err := dialStreamListener(addr)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(streamReplyWait))
 	return conn
 }

@@ -97,11 +97,8 @@ func TestStreamStickyUDPSessions(t *testing.T) {
 	for i := range 8 {
 		conn, err := net.Dial("udp", s.addr)
 		require.NoError(t, err)
-		_, err = conn.Write([]byte("ping"))
-		require.NoError(t, err)
-		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		buf := make([]byte, 32)
-		n, err := conn.Read(buf)
+		n, err := udpExchange(conn, "ping", buf)
 		require.NoError(t, err, "session %d", i)
 		_ = conn.Close()
 		name, _, _ := strings.Cut(string(buf[:n]), ":")

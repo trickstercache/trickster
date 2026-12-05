@@ -18,11 +18,13 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -124,6 +126,12 @@ func TestGeoACLStream(t *testing.T) {
 		_, err = conn.Write([]byte("hi"))
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
+			// a datagram refused because the listener was not bound yet was never judged, so it is sent again
+			_ = conn.SetReadDeadline(time.Now().Add(streamReadyTick))
+			if _, err := conn.Read(make([]byte, 64)); errors.Is(err, syscall.ECONNREFUSED) {
+				_, _ = conn.Write([]byte("hi"))
+				return false
+			}
 			return streamGeoDecisions(t, metricsAddr, f.name, "deny") == before+1
 		}, 10*time.Second, 50*time.Millisecond)
 		_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))

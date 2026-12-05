@@ -22,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -81,10 +80,10 @@ func TestStreamIPACL(t *testing.T) {
 }
 
 func probeStreamACL(addr string) (string, error) {
-	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	conn, err := dialStreamListener(addr)
 	if err == nil {
 		defer conn.Close()
-		err = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		err = conn.SetDeadline(time.Now().Add(streamReplyWait))
 		if err == nil {
 			_, err = conn.Write([]byte("hi\n"))
 		}
