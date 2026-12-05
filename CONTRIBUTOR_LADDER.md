@@ -97,7 +97,7 @@ Maintainers are the stewards of the Trickster project. They are listed in the [M
 
 **What a typical nomination looks like**
 
-- Active as a Reviewer, or contributing at an equivalent level, for about one year or more
+- Active in the project for one year or more, including being active as a Reviewer (or contributing at an equivalent level) for the last 6 months.
 - A sustained record of substantial contributions to the project
 - A record of thorough, sound reviews of other Contributors' work
 - Demonstrated good judgment about the project's scope, design principles and performance goals
