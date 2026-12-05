@@ -280,6 +280,8 @@ func (u *upPrefix) attempt() (bool, error) {
 	}()
 	resp, err := req.Response(r.ctx)
 	if err != nil {
+		// a relay closing mid-answer clears u.req before stop can cancel it, so the request is cancelled here
+		req.Cancel(message.ResetCancelled)
 		release(settled(err))
 		return false, err
 	}
