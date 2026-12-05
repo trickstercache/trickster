@@ -939,8 +939,8 @@ func fetchRange(sg, so, eg, eo uint64) message.Params {
 
 type prioConn struct {
 	*memconn.Conn
-	mu    sync.Mutex
-	prios []prio
+	mu      sync.Mutex
+	streams []*memconn.ReceiveStream
 }
 
 type prio struct {
@@ -951,18 +951,22 @@ type prio struct {
 func (c *prioConn) AcceptUniStream(ctx context.Context) (session.ReceiveStream, error) {
 	rs, err := c.Conn.AcceptUniStream(ctx)
 	if err == nil {
-		u, incr, _ := rs.(*memconn.ReceiveStream).Priority()
 		c.mu.Lock()
-		c.prios = append(c.prios, prio{u, incr})
+		c.streams = append(c.streams, rs.(*memconn.ReceiveStream))
 		c.mu.Unlock()
 	}
 	return rs, err
 }
 
+// seen reads each accepted stream's priority now: a stream can be accepted before its sender sets one
 func (c *prioConn) seen() []prio {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.Clone(c.prios)
+	out := make([]prio, len(c.streams))
+	for i, rs := range c.streams {
+		out[i].urgency, out[i].incremental, _ = rs.Priority()
+	}
+	return out
 }
 
 func waitLargest(t testing.TB, c *session.Session, name string, group, object uint64) {
