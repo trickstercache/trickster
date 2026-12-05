@@ -14,7 +14,7 @@ project:
       email: james@ranson.org
       primary: true
     - name: Chris Randles
-      affiliation: WB Discovery
+      affiliation: Apple
       email: randles.chris@gmail.com
     - name: Adam Ross
       affiliation: Amazon
@@ -64,7 +64,7 @@ repository:
       email: james@ranson.org
       primary: true
     - name: Chris Randles
-      affiliation: WB Discovery
+      affiliation: Apple
       email: randles.chris@gmail.com
     - name: Adam Ross
       affiliation: Amazon

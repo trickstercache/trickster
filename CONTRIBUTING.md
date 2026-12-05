@@ -4,6 +4,8 @@ If you would like to contribute to this project you can do so through GitHub by 
 
 * If you are a new contributor see: [Steps to Contribute](#steps-to-contribute)
 
+* If you would like to take on a larger role in the project, see the [Contributor Ladder](./CONTRIBUTOR_LADDER.md), which describes the path from Contributor to Reviewer to Maintainer.
+
 * If you have a trivial fix or improvement, go ahead and create a pull request and the Maintainers will review it.
 
 * If you want to work on an [open Issue](https://github.com/trickstercache/trickster/issues), leave a comment on the issue asking to be made the assignee. Do not start work on an issue until it has been assigned to you. Issue assignments are determined by the Maintainers on a case-by-case basis. Do not expect to be assigned every issue you request.
