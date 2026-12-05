@@ -49,7 +49,7 @@ A Reviewer is a Contributor with proven expertise in one or more areas of the pr
 
 **Responsibilities**
 
-- Review Pull Requests in their areas of expertise when engaged by a Maintainer or the author, as time permits
+- Review Pull Requests in their areas of expertise, as time permits, following the [Reviewing Guide](./REVIEWING.md)
 - Hold contributions to the project's standards for correctness, performance, test coverage and security
 - Help Contributors get their Pull Requests into a mergeable state
 - Help triage Issues in their areas of expertise
