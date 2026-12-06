@@ -38,6 +38,44 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	streamReadyWait   = 10 * time.Second
+	streamReadyTick   = 25 * time.Millisecond
+	streamDialTimeout = 5 * time.Second
+	streamReplyWait   = 5 * time.Second
+)
+
+// dialStreamListener dials a stream listener, which binds after the metrics endpoint answers; a dial
+// refused because nothing is bound yet reaches no access list, limiter or balancer, so it is retried
+func dialStreamListener(addr string) (net.Conn, error) {
+	deadline := time.Now().Add(streamReadyWait)
+	for {
+		conn, err := net.DialTimeout("tcp", addr, streamDialTimeout)
+		if !errors.Is(err, syscall.ECONNREFUSED) || time.Now().After(deadline) {
+			return conn, err
+		}
+		time.Sleep(streamReadyTick)
+	}
+}
+
+// udpExchange sends msg and reads one reply into buf; a datagram sent before the listener binds is
+// refused without being delivered, so it is sent again
+func udpExchange(conn net.Conn, msg string, buf []byte) (int, error) {
+	deadline := time.Now().Add(streamReadyWait)
+	for {
+		_, err := conn.Write([]byte(msg))
+		var n int
+		if err == nil {
+			_ = conn.SetReadDeadline(time.Now().Add(streamReplyWait))
+			n, err = conn.Read(buf)
+		}
+		if !errors.Is(err, syscall.ECONNREFUSED) || time.Now().After(deadline) {
+			return n, err
+		}
+		time.Sleep(streamReadyTick)
+	}
+}
+
 // streamEcho is a tcp backend that answers each line with its own name and counts the
 // connections it accepted; it can be taken down and brought back on the same port
 type streamEcho struct {
@@ -197,12 +235,12 @@ func startStreamLB(t *testing.T, protocol string, members [][2]string, memberExt
 // connection was refused; the connection is returned open
 func (s *streamLB) ask(t *testing.T) (string, net.Conn) {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp", s.addr, 2*time.Second)
+	conn, err := dialStreamListener(s.addr)
 	if errors.Is(err, syscall.ECONNRESET) {
 		return "", nil // a connection refused at accept can be reset before the dial returns
 	}
 	require.NoError(t, err)
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(streamReplyWait))
 	if _, err := conn.Write([]byte("hi\n")); err != nil {
 		_ = conn.Close()
 		return "", nil
@@ -321,10 +359,8 @@ func TestStreamLBUDPSessions(t *testing.T) {
 		require.NoError(t, err)
 		var owner string
 		for j := range 3 {
-			_, _ = conn.Write([]byte("ping"))
-			_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 			buf := make([]byte, 32)
-			n, err := conn.Read(buf)
+			n, err := udpExchange(conn, "ping", buf)
 			require.NoError(t, err, "session %d datagram %d", i, j)
 			name, _, _ := strings.Cut(string(buf[:n]), ":")
 			if j > 0 {
@@ -509,10 +545,8 @@ func TestStreamLBUDPMirror(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 	for _, msg := range []string{"one", "two", "three"} {
-		_, _ = conn.Write([]byte(msg))
-		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		buf := make([]byte, 32)
-		n, err := conn.Read(buf)
+		n, err := udpExchange(conn, msg, buf)
 		require.NoError(t, err)
 		require.Equal(t, "a:"+msg, string(buf[:n]))
 	}
