@@ -1,6 +1,6 @@
 module github.com/trickstercache/trickster/v2/integration
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/trickstercache/trickster/v2 => ../
 

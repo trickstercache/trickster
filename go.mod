@@ -1,6 +1,6 @@
 module github.com/trickstercache/trickster/v2
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/AfterShip/clickhouse-sql-parser v0.5.6
