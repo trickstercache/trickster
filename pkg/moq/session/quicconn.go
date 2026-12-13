@@ -55,6 +55,8 @@ func (q *quicConn) AcceptStream(ctx context.Context) (Stream, error) {
 	if err != nil {
 		return nil, err
 	}
+	// a no-op unless the endpoint requires release; the peer's credit then returns when the stream completes
+	s.ReleaseStreamCredit()
 	return &quicStream{s: s}, nil
 }
 
@@ -63,6 +65,7 @@ func (q *quicConn) AcceptUniStream(ctx context.Context) (ReceiveStream, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.ReleaseStreamCredit()
 	return &quicReceiveStream{s: s}, nil
 }
 

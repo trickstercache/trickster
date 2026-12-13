@@ -131,6 +131,8 @@ func newDialer(origin *url.URL, base *tls.Config, drafts []int, defaultDraft int
 		// the CONNECT request carries the authority and path, so SETUP names neither
 		tc.NextProtos = []string{http3.NextProtoH3}
 		d.webTransport = true
+		// WebTransport releases the credit of the streams an origin opens, and refuses a connection without this
+		qc.RequireStreamCreditRelease = true
 		// a full handshake, unlike webtransport-go's default, never sends 0-RTT data
 		d.transport = &webtransport.Transport{
 			TLSClientConfig: tc, QUICConfig: qc, ApplicationProtocols: codec.ALPNs(drafts), DialAddr: quicdial.DialAddr,

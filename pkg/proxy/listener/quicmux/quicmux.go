@@ -417,6 +417,8 @@ func mergeQUIC(members []*Member) *quic.Config {
 		out.EnableDatagrams = out.EnableDatagrams || q.EnableDatagrams
 		out.EnableStreamResetPartialDelivery = out.EnableStreamResetPartialDelivery ||
 			q.EnableStreamResetPartialDelivery
+		// every member's handler releases the credit of the streams it accepts, so one member may require it
+		out.RequireStreamCreditRelease = out.RequireStreamCreditRelease || q.RequireStreamCreditRelease
 	}
 	out.Allow0RTT = false
 	return out

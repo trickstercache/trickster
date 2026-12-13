@@ -499,10 +499,11 @@ included, and `timeouts.backendRequest` each attempt; a zero duration
 bounds nothing, and `backendRequest` may not exceed `request`. A request
 that runs out of either with no attempt answered is answered `504`. `retry`
 repeats an idempotent request after a connection failure and after a
-response whose status is in `codes`, `attempts` times (once when unset, at
-most ten), waiting `backoff` between attempts. The Gateway API defines no
-retry budget, so every eligible request is retried. A value the data plane
-cannot express makes the route not served. A rule's `sessionPersistence` is
+response whose status is in `codes`, `attempts` times, waiting `backoff`
+between attempts. `attempts` is once when unset, `0` disables retries, and a
+count above ten is served as ten, the most the data plane retries. The
+Gateway API defines no retry budget, so every eligible request is retried. A
+value the data plane cannot express makes the route not served. A rule's `sessionPersistence` is
 described next.
 
 ## Session persistence

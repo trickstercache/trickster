@@ -57,7 +57,7 @@ var (
 	errMirrorShare         = errors.New("requestMirror copies no request; percent or fraction must be at least 1%")
 	errBadDuration         = errors.New("not a valid duration")
 	errBackendTimeout      = errors.New("timeouts.backendRequest must not exceed timeouts.request")
-	errRetryAttempts       = fmt.Errorf("retry.attempts must be between 1 and %d", po.MaxRetryAttempts)
+	errRetryAttempts       = errors.New("retry.attempts must not be negative")
 	errRetryCode           = errors.New("retry.codes must be valid HTTP status codes")
 	errSessionType         = errors.New("sessionPersistence.type must be Cookie or Header")
 	errSessionLifetime     = errors.New("sessionPersistence.cookie.lifetimeType must be Session or Permanent")
@@ -268,7 +268,7 @@ func lowerTimeouts(in *gwapiv1.HTTPRouteTimeouts) (*ir.RuleTimeouts, error) {
 }
 
 func lowerRetry(in *gwapiv1.HTTPRouteRetry) (*ir.RuleRetry, error) {
-	// an unstated attempt count is one retry, which is what the API's example asks for
+	// an unstated attempt count is one retry, the API's default; an explicit zero disables retries, as it requires
 	if in == nil {
 		return nil, nil
 	}
@@ -276,9 +276,14 @@ func lowerRetry(in *gwapiv1.HTTPRouteRetry) (*ir.RuleRetry, error) {
 	if in.Attempts != nil {
 		out.Attempts = *in.Attempts
 	}
-	if out.Attempts < 1 || out.Attempts > po.MaxRetryAttempts {
+	switch {
+	case out.Attempts < 0:
 		return nil, fmt.Errorf("%w (got %d)", errRetryAttempts, out.Attempts)
+	case out.Attempts == 0:
+		return nil, nil
 	}
+	// attempts is a maximum, so a count past what the data plane retries is served at that ceiling
+	out.Attempts = min(out.Attempts, po.MaxRetryAttempts)
 	for _, c := range in.Codes {
 		if c < 100 || c > 599 {
 			return nil, fmt.Errorf("%w (got %d)", errRetryCode, c)

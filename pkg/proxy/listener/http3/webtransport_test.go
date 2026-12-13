@@ -35,7 +35,6 @@ import (
 	sw "github.com/trickstercache/trickster/v2/pkg/proxy/tls"
 	testtls "github.com/trickstercache/trickster/v2/pkg/testutil/tls"
 
-	"github.com/quic-go/quic-go"
 	"github.com/quic-go/webtransport-go"
 )
 
@@ -185,9 +184,7 @@ func TestWebTransportSessions(t *testing.T) {
 
 	// plain requests are served on a connection that carries sessions
 	tr := &webtransport.Transport{DialAddr: quicdial.DialAddrEarly, TLSClientConfig: e.tlsConfig()}
-	qconn, err := quicdial.DialAddr(ctx, e.addr, e.tlsConfig(), &quic.Config{
-		EnableDatagrams: true, EnableStreamResetPartialDelivery: true,
-	})
+	qconn, err := quicdial.DialAddr(ctx, e.addr, e.tlsConfig(), QUICConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,9 +221,7 @@ func TestWebTransportShutdown(t *testing.T) {
 	next(t, seen)
 	ctx, cancel := context.WithTimeout(context.Background(), testDialTimeout)
 	defer cancel()
-	idle, err := quicdial.DialAddr(ctx, e.addr, e.tlsConfig(), &quic.Config{
-		EnableDatagrams: true, EnableStreamResetPartialDelivery: true,
-	})
+	idle, err := quicdial.DialAddr(ctx, e.addr, e.tlsConfig(), QUICConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +311,11 @@ func TestRequestDeadlineSkipsConnect(t *testing.T) {
 }
 
 func TestQUICConfigCarriesWebTransport(t *testing.T) {
-	if qc := QUICConfig(); !qc.EnableStreamResetPartialDelivery {
+	qc := QUICConfig()
+	if !qc.EnableStreamResetPartialDelivery {
 		t.Error("WebTransport needs stream resets with partial delivery")
+	}
+	if !qc.RequireStreamCreditRelease {
+		t.Error("WebTransport needs stream credit release")
 	}
 }
