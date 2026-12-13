@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Each minor release also has a narrative overview in `docs/new-changed-<version>.md`.
 
 ## [Unreleased]
+- Update Go to 1.27.5
+- Updated dependency version
+- Refactor for Kube Gateway API 1.7
 
 ## [2.2.2] - 2026-11-12
 
