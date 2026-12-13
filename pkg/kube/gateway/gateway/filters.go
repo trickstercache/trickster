@@ -60,9 +60,10 @@ var (
 	errRetryAttempts       = fmt.Errorf("retry.attempts must be between 1 and %d", po.MaxRetryAttempts)
 	errRetryCode           = errors.New("retry.codes must be valid HTTP status codes")
 	errSessionType         = errors.New("sessionPersistence.type must be Cookie or Header")
-	errSessionLifetime     = errors.New("sessionPersistence.cookieConfig.lifetimeType must be Session or Permanent")
+	errSessionLifetime     = errors.New("sessionPersistence.cookie.lifetimeType must be Session or Permanent")
 	errSessionPermanent    = errors.New("a Permanent cookie requires sessionPersistence.absoluteTimeout")
-	errSessionCookieConfig = errors.New("sessionPersistence.cookieConfig requires type Cookie")
+	errSessionCookieConfig = errors.New("sessionPersistence.cookie requires type Cookie")
+	errSessionHeaderConfig = errors.New("sessionPersistence.header requires type Header")
 )
 
 // minSessionMS is the shortest session a token can keep, as it keeps time in whole seconds
@@ -181,10 +182,19 @@ func lowerSession(in *gwapiv1.SessionPersistence) (*ir.Session, error) {
 			return nil, fmt.Errorf("%w (got %q)", errSessionType, *in.Type)
 		}
 	}
-	if in.SessionName != nil && *in.SessionName != "" {
-		out.Name = *in.SessionName
-		if err := validSessionName(out.Type, out.Name); err != nil {
-			return nil, fmt.Errorf("sessionPersistence.sessionName %q: %w", out.Name, err)
+	switch {
+	case out.Type == ir.SessionHeader && in.Cookie != nil:
+		return nil, errSessionCookieConfig
+	case out.Type == ir.SessionCookie && in.Header != nil:
+		return nil, errSessionHeaderConfig
+	case in.Header != nil:
+		out.Name = string(in.Header.Name)
+	case in.Cookie != nil && in.Cookie.Name != nil:
+		out.Name = string(*in.Cookie.Name)
+	}
+	if out.Name != "" {
+		if err := validSession(out.Type, out.Name, ""); err != nil {
+			return nil, fmt.Errorf("sessionPersistence.%s.name %q: %w", out.Type, out.Name, err)
 		}
 	}
 	var err error
@@ -195,13 +205,20 @@ func lowerSession(in *gwapiv1.SessionPersistence) (*ir.Session, error) {
 	if out.AbsoluteMS > 0 && out.AbsoluteMS < minSessionMS {
 		out.AbsoluteMS = minSessionMS
 	}
-	if in.CookieConfig == nil || in.CookieConfig.LifetimeType == nil {
+	if in.Cookie == nil {
 		return out, nil
 	}
-	if out.Type != ir.SessionCookie {
-		return nil, errSessionCookieConfig
+	// the default path is left unset, as the generated sticky block leaves it
+	if p := in.Cookie.Path; p != nil && *p != "" && *p != so.DefaultCookiePath {
+		out.Path = *p
+		if err := validSession(out.Type, out.Name, out.Path); err != nil {
+			return nil, fmt.Errorf("sessionPersistence.cookie.path %q: %w", out.Path, err)
+		}
 	}
-	switch *in.CookieConfig.LifetimeType {
+	if in.Cookie.LifetimeType == nil {
+		return out, nil
+	}
+	switch *in.Cookie.LifetimeType {
 	case gwapiv1.SessionCookieLifetimeType:
 	case gwapiv1.PermanentCookieLifetimeType:
 		if out.AbsoluteMS == 0 {
@@ -209,19 +226,19 @@ func lowerSession(in *gwapiv1.SessionPersistence) (*ir.Session, error) {
 		}
 		out.Permanent = true
 	default:
-		return nil, fmt.Errorf("%w (got %q)", errSessionLifetime, *in.CookieConfig.LifetimeType)
+		return nil, fmt.Errorf("%w (got %q)", errSessionLifetime, *in.Cookie.LifetimeType)
 	}
 	return out, nil
 }
 
-// validSessionName checks a session name the way the generated sticky block will be, where a
-// cookie whose name promises Secure is always marked Secure
-func validSessionName(typ, name string) error {
+// validSession checks a session's name and cookie path the way the generated sticky block will
+// be, where a cookie whose name promises Secure is always marked Secure
+func validSession(typ, name, path string) error {
 	if typ == ir.SessionHeader {
 		o := so.Options{Mode: so.ModeHeader, Header: so.HeaderOptions{Name: name}}
 		return o.Validate()
 	}
-	o := so.Options{Mode: so.ModeCookie, Cookie: so.CookieOptions{Name: name}}
+	o := so.Options{Mode: so.ModeCookie, Cookie: so.CookieOptions{Name: name, Path: path}}
 	if so.SecureCookieName(name) {
 		o.Cookie.Secure = so.SecureAlways
 	}

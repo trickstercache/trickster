@@ -110,6 +110,7 @@ type cache struct {
 	grants     []*gwapiv1.ReferenceGrant
 	policies   []*gwapiv1.BackendTLSPolicy
 	traffic    []*gwapix.XBackendTrafficPolicy
+	backends   []*gwapix.XBackend
 	cachePols  []*cachepolicy.CachePolicy
 	services   map[string]*corev1.Service
 	secrets    map[string]*corev1.Secret
@@ -137,6 +138,8 @@ func (c *cache) ReferenceGrants() []*gwapiv1.ReferenceGrant { return c.grants }
 func (c *cache) BackendTLSPolicies() []*gwapiv1.BackendTLSPolicy {
 	return c.policies
 }
+
+func (c *cache) Backends() []*gwapix.XBackend { return c.backends }
 
 func (c *cache) BackendTrafficPolicies() []*gwapix.XBackendTrafficPolicy {
 	return c.traffic
@@ -276,6 +279,8 @@ func load(t *testing.T, path string) *cache {
 			c.policies = append(c.policies, o)
 		case *gwapix.XBackendTrafficPolicy:
 			c.traffic = append(c.traffic, o)
+		case *gwapix.XBackend:
+			c.backends = append(c.backends, o)
 		case *corev1.Service:
 			c.services[o.Namespace+"/"+o.Name] = o
 		case *corev1.Secret:

@@ -1,0 +1,273 @@
+discovery:
+    kgw--discovery:
+        provider: kubernetes
+        kubernetes:
+            in_cluster: true
+            qps: 20
+            burst: 40
+            timeout: 10s
+listeners:
+    kgw--listener-http-80:
+        port: 80
+backends:
+    kgw--httproute.shop.shop_r0:
+        provider: alb
+        hosts:
+            - shop.example.com
+        listener_names:
+            - kgw--listener-http-80
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /
+              match_type: segment
+              handler: alb
+              methods:
+                - '*'
+        alb:
+            mechanism: rr
+            discovery:
+                discoverer_name: kgw--discovery
+                template_backend: kgw--httproute.shop.shop_r0_b0_tmpl
+                health_mode: provider
+                query:
+                    kind: pods
+                    namespace: shop
+                    selector:
+                        app: web
+                    port: "8080"
+            sticky:
+                mode: cookie
+                ttl: 1h0m0s
+                cookie:
+                    name: web
+    kgw--httproute.shop.shop_r0_b0_tmpl:
+        provider: rp
+        is_template: true
+        cache_key_prefix: httproute.shop.shop
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        preserve_host: true
+        paths:
+            - path: /
+              match_type: prefix
+              handler: proxy
+              methods:
+                - '*'
+    kgw--httproute.shop.shop_r1:
+        provider: rp
+        origin_url: https://api.example.net:443
+        hosts:
+            - shop.example.com
+        listener_names:
+            - kgw--listener-http-80
+        cache_key_prefix: httproute.shop.shop
+        tls:
+            server_name: api.example.net
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        preserve_host: true
+        paths:
+            - path: /api
+              match_type: segment
+              handler: proxy
+              methods:
+                - '*'
+    kgw--httproute.shop.shop_r2:
+        provider: alb
+        hosts:
+            - shop.example.com
+        listener_names:
+            - kgw--listener-http-80
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /rpc
+              match_type: segment
+              handler: alb
+              methods:
+                - '*'
+        alb:
+            mechanism: rr
+            discovery:
+                discoverer_name: kgw--discovery
+                template_backend: kgw--httproute.shop.shop_r2_b0_tmpl
+                health_mode: provider
+                query:
+                    kind: pods
+                    namespace: shop
+                    selector:
+                        app: rpc
+                        tier: backend
+                    port: "9000"
+    kgw--httproute.shop.shop_r2_b0_tmpl:
+        provider: rp
+        is_template: true
+        cache_key_prefix: httproute.shop.shop
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        h2c_prior_knowledge: true
+        preserve_host: true
+        paths:
+            - path: /
+              match_type: prefix
+              handler: proxy
+              methods:
+                - '*'
+    kgw--httproute.shop.shop_r3:
+        provider: alb
+        hosts:
+            - shop.example.com
+        listener_names:
+            - kgw--listener-http-80
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /mtls
+              match_type: segment
+              handler: alb
+              methods:
+                - '*'
+        alb:
+            mechanism: rr
+            pool:
+                - name: kgw--httproute.shop.shop_r3_b0
+                  weight: 1
+    kgw--httproute.shop.shop_r3_b0:
+        provider: rp
+        origin_url: https://unresolved.kgw.invalid
+        listener_names:
+            - kgw--listener-http-80
+        cache_key_prefix: httproute.shop.shop
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /
+              match_type: prefix
+              handler: localresponse
+              methods:
+                - '*'
+              response_code: 500
+              response_body: unresolved backend reference
+    kgw--httproute.shop.shop_r4:
+        provider: rp
+        origin_url: http://ext.example.net:8080
+        hosts:
+            - shop.example.com
+        listener_names:
+            - kgw--listener-http-80
+        cache_key_prefix: httproute.shop.shop
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        preserve_host: true
+        paths:
+            - path: /ext
+              match_type: segment
+              handler: proxy
+              methods:
+                - '*'
+    kgw--httproute.shop.shop_r5:
+        provider: alb
+        hosts:
+            - shop.example.com
+        listener_names:
+            - kgw--listener-http-80
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /missing
+              match_type: segment
+              handler: alb
+              methods:
+                - '*'
+        alb:
+            mechanism: rr
+            pool:
+                - name: kgw--httproute.shop.shop_r5_b0
+                  weight: 1
+    kgw--httproute.shop.shop_r5_b0:
+        provider: rp
+        origin_url: https://unresolved.kgw.invalid
+        listener_names:
+            - kgw--listener-http-80
+        cache_key_prefix: httproute.shop.shop
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /
+              match_type: prefix
+              handler: localresponse
+              methods:
+                - '*'
+              response_code: 500
+              response_body: unresolved backend reference
+    kgw--httproute.shop.shop_r6:
+        provider: alb
+        hosts:
+            - shop.example.com
+        listener_names:
+            - kgw--listener-http-80
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /port
+              match_type: segment
+              handler: alb
+              methods:
+                - '*'
+        alb:
+            mechanism: rr
+            pool:
+                - name: kgw--httproute.shop.shop_r6_b0
+                  weight: 1
+    kgw--httproute.shop.shop_r6_b0:
+        provider: rp
+        origin_url: https://unresolved.kgw.invalid
+        listener_names:
+            - kgw--listener-http-80
+        cache_key_prefix: httproute.shop.shop
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /
+              match_type: prefix
+              handler: localresponse
+              methods:
+                - '*'
+              response_code: 500
+              response_body: unresolved backend reference
+    kgw--httproute.shop.shop_r7:
+        provider: alb
+        hosts:
+            - shop.example.com
+        listener_names:
+            - kgw--listener-http-80
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /other
+              match_type: segment
+              handler: alb
+              methods:
+                - '*'
+        alb:
+            mechanism: rr
+            pool:
+                - name: kgw--httproute.shop.shop_r7_b0
+                  weight: 1
+    kgw--httproute.shop.shop_r7_b0:
+        provider: rp
+        origin_url: https://unresolved.kgw.invalid
+        listener_names:
+            - kgw--listener-http-80
+        cache_key_prefix: httproute.shop.shop
+        path_routing_disabled: true
+        path_defaults_disabled: true
+        paths:
+            - path: /
+              match_type: prefix
+              handler: localresponse
+              methods:
+                - '*'
+              response_code: 500
+              response_body: unresolved backend reference

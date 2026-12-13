@@ -347,8 +347,10 @@ type queryDoc struct {
 	Kind      string `yaml:"kind,omitempty"`
 	Namespace string `yaml:"namespace,omitempty"`
 	Service   string `yaml:"service,omitempty"`
-	Port      string `yaml:"port,omitempty"`
-	Scheme    string `yaml:"scheme,omitempty"`
+	// Selector picks the pods of the pods kind
+	Selector map[string]string `yaml:"selector,omitempty"`
+	Port     string            `yaml:"port,omitempty"`
+	Scheme   string            `yaml:"scheme,omitempty"`
 }
 
 // tlsDoc is the upstream TLS client projection a BackendTLSPolicy produces

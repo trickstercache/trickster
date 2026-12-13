@@ -15,7 +15,7 @@
  */
 
 // Package gateway translates claimed Gateway API objects (GatewayClass, Gateway, HTTPRoute, GRPCRoute,
-// TCPRoute, TLSRoute, UDPRoute, ReferenceGrant, BackendTLSPolicy, XBackendTrafficPolicy) into the IR
+// TCPRoute, TLSRoute, UDPRoute, ReferenceGrant, BackendTLSPolicy, XBackendTrafficPolicy, XBackend) into the IR
 package gateway
 
 import (
@@ -44,6 +44,7 @@ type Cache interface {
 	ReferenceGrants() []*gwapiv1.ReferenceGrant
 	BackendTLSPolicies() []*gwapiv1.BackendTLSPolicy
 	BackendTrafficPolicies() []*gwapix.XBackendTrafficPolicy
+	Backends() []*gwapix.XBackend
 	translate.CoreCache
 	ConfigMap(namespace, name string) *corev1.ConfigMap
 	// KeySecret returns a Secret labeled as holding a session token key, or nil
@@ -116,6 +117,8 @@ type translator struct {
 	tlsPolicies *backendTLSIndex
 	// traffic holds the session each Service's XBackendTrafficPolicy asks for, by namespace/name
 	traffic map[string]trafficSession
+	// backends holds every XBackend by namespace/name, lowered when a backendRef first names it
+	backends map[string]*backendState
 	// classes holds every claimed GatewayClass: the policy its parameters
 	// produced, and whether its Gateways are served at all
 	classes map[string]classState
@@ -166,6 +169,7 @@ func (t *translator) run() (*ir.IR, *ir.Report, []Problem) {
 	t.grants = indexGrants(t.cfg.Cache.ReferenceGrants())
 	t.tlsPolicies = t.indexBackendTLS()
 	t.traffic = t.indexBackendTraffic()
+	t.backends = t.indexBackends()
 	t.classes = t.claimClasses()
 	if len(t.classes) == 0 {
 		return &ir.IR{}, &t.report, t.problems.List()

@@ -123,16 +123,22 @@ func (t *translator) backendTLS(namespace, service, port string) (*ir.BackendTLS
 func (t *translator) lowerBackendTLS(p *gwapiv1.BackendTLSPolicy) (*ir.BackendTLS, error) {
 	// a reference that cannot be resolved fails the policy: the spec requires connections
 	// under an invalid reference to fail rather than proceed unverified
-	v := p.Spec.Validation
+	if len(p.Spec.Options) > 0 {
+		t.reject(policySource(p), "options are not supported and are ignored")
+	}
+	return t.lowerTLSValidation(p.Namespace, p.Spec.Validation)
+}
+
+// lowerTLSValidation lowers how an upstream's certificate is verified; CA references are read
+// from the namespace of the object that carries them
+func (t *translator) lowerTLSValidation(namespace string, v gwapiv1.BackendTLSPolicyValidation,
+) (*ir.BackendTLS, error) {
 	hostname, err := translate.Hostname(string(v.Hostname), translate.HostnamePrecise)
 	if err != nil {
 		return nil, err
 	}
 	if len(v.SubjectAltNames) > 0 {
 		return nil, errTLSSubjectAltName
-	}
-	if len(p.Spec.Options) > 0 {
-		t.reject(policySource(p), "options are not supported and are ignored")
 	}
 	wellKnown := v.WellKnownCACertificates != nil && *v.WellKnownCACertificates != ""
 	switch {
@@ -148,7 +154,7 @@ func (t *translator) lowerBackendTLS(p *gwapiv1.BackendTLSPolicy) (*ir.BackendTL
 	}
 	out := &ir.BackendTLS{Hostname: hostname}
 	for _, ref := range v.CACertificateRefs {
-		pem, err := t.caBundle(p.Namespace, ref)
+		pem, err := t.caBundle(namespace, ref)
 		if err != nil {
 			return nil, err
 		}

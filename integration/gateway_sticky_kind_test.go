@@ -120,7 +120,7 @@ func TestGatewaySessionPersistenceKind(t *testing.T) {
 				session = c
 			}
 		}
-		require.NotNil(t, session, "the route's sessionName names the cookie")
+		require.NotNil(t, session, "the route's cookie.name names the cookie")
 		require.Zero(t, session.MaxAge, "a Session lifetime cookie carries no Max-Age")
 		held := http.Header{"Cookie": {cookieName + "=" + session.Value}}
 		holdsSession(t, gatewayHTTPAddr, host, "/", held, serviceOf(body), serviceOf)
@@ -135,7 +135,7 @@ func TestGatewaySessionPersistenceKind(t *testing.T) {
 		resp, body := hostGet(t, gatewayHTTPAddr, host, "/header")
 		require.Equal(t, http.StatusOK, resp.StatusCode, body)
 		token := resp.Header.Get(headerName)
-		require.NotEmpty(t, token, "the token is issued in the header the sessionName names")
+		require.NotEmpty(t, token, "the token is issued in the header the header.name names")
 		holdsSession(t, gatewayHTTPAddr, host, "/header", http.Header{headerName: {token}},
 			serviceOf(body), serviceOf)
 	})

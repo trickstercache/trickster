@@ -152,6 +152,9 @@ const (
 	// KindBackendTrafficPolicy is the experimental policy attached to a Service that asks for
 	// session persistence to its endpoints; problems with one are reported against it
 	KindBackendTrafficPolicy = "XBackendTrafficPolicy"
+	// KindBackend is the experimental backend a route may name in place of a Service; problems
+	// with one are reported against it
+	KindBackend = "XBackend"
 	// KindCachePolicy is the caching policy attached to a Gateway, route or Service; problems
 	// with one are reported against the policy itself
 	KindCachePolicy = "TricksterCachePolicy"
@@ -290,6 +293,8 @@ type Session struct {
 	Type string `json:"type"`
 	// Name is the cookie's or the header's; empty lets the compiler choose one
 	Name string `json:"name,omitempty"`
+	// Path is a cookie's Path attribute; empty is the default, /
+	Path string `json:"path,omitempty"`
 	// AbsoluteMS ends a session this long after it began; 0 never does
 	AbsoluteMS int64 `json:"absolute_ms,omitempty"`
 	// Permanent gives a cookie a Max-Age that ends with its session, where otherwise the cookie
@@ -544,10 +549,17 @@ type BackendTLS struct {
 	System bool `json:"system,omitempty"`
 }
 
-// ServiceTarget is a resolved Kubernetes Service port
+// ServiceTarget is a resolved Kubernetes Service port, or the XBackend named in a Service's place
 type ServiceTarget struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
+	// Backend marks an XBackend, which Namespace and Name then name; Port is the port it dials
+	Backend bool `json:"backend,omitempty"`
+	// Hostname is the external host an XBackend is reached at, in place of a Service's name
+	Hostname string `json:"hostname,omitempty"`
+	// Selector is the pod labels an XBackend selects its endpoints by, which only the endpoint
+	// routing mode discovers; read-only once set
+	Selector map[string]string `json:"selector,omitempty"`
 	// Port is the Service port number
 	Port int32 `json:"port"`
 	// PortName is the Service port's name when it has one; the endpoint

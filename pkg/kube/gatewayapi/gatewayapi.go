@@ -62,6 +62,9 @@ var AlphaGroupVersion = gwapiv1a2.GroupVersion.String()
 // a Service's endpoints
 const ResourceBackendTrafficPolicies = "xbackendtrafficpolicies"
 
+// ResourceBackends is the experimental resource a route may name as a backend in place of a Service
+const ResourceBackends = "xbackends"
+
 // watchVerbs are what an informer needs of a resource
 var watchVerbs = []string{"list", "watch"}
 

@@ -160,11 +160,13 @@ func TestWatcherReadsEveryKind(t *testing.T) {
 		&gwapiv1a2.TLSRoute{Namespace: "data", Name: "shop"},
 		&gwapiv1a2.UDPRoute{Namespace: "data", Name: "dns"},
 		&gwapix.XBackendTrafficPolicy{Namespace: "shop", Name: "sticky"},
+		&gwapix.XBackend{Namespace: "shop", Name: "web"},
 	}
 	w, c := start(t, opts(t), core, gwObjs, gw("infra", "gw"))
 	c.await(t, 1)
 	require.Len(t, w.BackendTLSPolicies(), 1)
 	require.Len(t, w.BackendTrafficPolicies(), 1)
+	require.Len(t, w.Backends(), 1)
 	require.Len(t, w.TCPRoutes(), 1)
 	require.Len(t, w.TLSRoutes(), 1)
 	require.Len(t, w.UDPRoutes(), 1)
@@ -207,7 +209,8 @@ func TestWatcherSkipsUnservedGatewayKinds(t *testing.T) {
 		&gwapiv1a2.TCPRoute{Namespace: "data", Name: "db"},
 		&gwapiv1a2.TLSRoute{Namespace: "data", Name: "shop"},
 		&gwapiv1a2.UDPRoute{Namespace: "data", Name: "dns"},
-		&gwapix.XBackendTrafficPolicy{Namespace: "shop", Name: "sticky"})
+		&gwapix.XBackendTrafficPolicy{Namespace: "shop", Name: "sticky"},
+		&gwapix.XBackend{Namespace: "shop", Name: "web"})
 	c := &changes{}
 	w, err := New(Config{
 		Client:           kube.NewFromClientset(kubefake.NewClientset()),
@@ -224,6 +227,7 @@ func TestWatcherSkipsUnservedGatewayKinds(t *testing.T) {
 	c.await(t, 1)
 	require.Empty(t, w.BackendTLSPolicies())
 	require.Empty(t, w.BackendTrafficPolicies())
+	require.Empty(t, w.Backends())
 	require.Empty(t, w.GRPCRoutes())
 	require.Nil(t, w.GRPCRoute("shop", "rpc"))
 	require.Empty(t, w.TCPRoutes())

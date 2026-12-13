@@ -177,6 +177,12 @@ func TestCompileSessionOnTheRuleALB(t *testing.T) {
 		Cookie: &albStickyCookieDoc{Name: CookieName(stickyOuter), Lifetime: so.LifetimeSession},
 	}, docs[stickyOuter].ALB.Sticky)
 
+	// a cookie path is carried to the ALB that sets it
+	m = weightedEndpointShape()
+	m.Routes[0].Rules[0].Session = &ir.Session{Type: ir.SessionCookie, Path: "/shop"}
+	docs = emitted(t, m, endpointOpts(t))
+	require.Equal(t, "/shop", docs[stickyOuter].ALB.Sticky.Cookie.Path)
+
 	// with one Service, the endpoint ALB is the rule's
 	m = endpointShape()
 	m.Routes[0].Rules[0].Session = &ir.Session{Type: ir.SessionHeader, Name: "X-Session", AbsoluteMS: 1500}
