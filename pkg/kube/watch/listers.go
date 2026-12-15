@@ -211,6 +211,17 @@ func (w *Watcher) BackendTrafficPolicies() []*gwapix.XBackendTrafficPolicy {
 	})
 }
 
+// Backends returns every XBackend in scope, or nothing in a cluster that does not serve the
+// experimental kind
+func (w *Watcher) Backends() []*gwapix.XBackend {
+	return collect(w, func(s *scope) ([]*gwapix.XBackend, error) {
+		if s.backends == nil {
+			return nil, nil
+		}
+		return s.backends.List(labels.Everything())
+	})
+}
+
 // Ingresses returns every Ingress in scope
 func (w *Watcher) Ingresses() []*netv1.Ingress {
 	return collect(w, func(s *scope) ([]*netv1.Ingress, error) {

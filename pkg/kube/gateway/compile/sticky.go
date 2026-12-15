@@ -41,6 +41,7 @@ type albStickyDoc struct {
 
 type albStickyCookieDoc struct {
 	Name     string `yaml:"name,omitempty"`
+	Path     string `yaml:"path,omitempty"`
 	Secure   string `yaml:"secure,omitempty"`
 	Lifetime string `yaml:"lifetime,omitempty"`
 }
@@ -85,7 +86,7 @@ func (e effective) sessionSticky(s *ir.Session, albName string) *albStickyDoc {
 		return d
 	}
 	d.Mode = so.ModeCookie
-	d.Cookie = &albStickyCookieDoc{Name: s.Name}
+	d.Cookie = &albStickyCookieDoc{Name: s.Name, Path: s.Path}
 	if d.Cookie.Name == "" {
 		d.Cookie.Name = CookieName(albName)
 	}

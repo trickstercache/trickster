@@ -67,10 +67,12 @@ func NewHandler(handler http.Handler, limits listener.ServerLimits) *Handler {
 	}
 }
 
-// QUICConfig returns the transport settings HTTP/3 needs from the endpoint serving it: RFC 9221 datagrams and
-// stream resets with partial delivery, which WebTransport requires and plain requests never notice.
+// QUICConfig returns the transport settings HTTP/3 needs from the endpoint serving it: RFC 9221 datagrams, stream
+// resets with partial delivery and stream credit release, which WebTransport requires and plain requests never notice.
 func QUICConfig() *quic.Config {
-	return &quic.Config{EnableDatagrams: true, EnableStreamResetPartialDelivery: true}
+	return &quic.Config{
+		EnableDatagrams: true, EnableStreamResetPartialDelivery: true, RequireStreamCreditRelease: true,
+	}
 }
 
 // SetWebTransport chooses whether new connections are served through WebTransport, so an extended CONNECT can

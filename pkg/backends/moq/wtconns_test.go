@@ -31,6 +31,7 @@ import (
 	"github.com/trickstercache/trickster/v2/pkg/moq/codec"
 	"github.com/trickstercache/trickster/v2/pkg/moq/message"
 	"github.com/trickstercache/trickster/v2/pkg/moq/session"
+	listenerhttp3 "github.com/trickstercache/trickster/v2/pkg/proxy/listener/http3"
 	to "github.com/trickstercache/trickster/v2/pkg/proxy/tls/options"
 
 	"github.com/quic-go/quic-go"
@@ -89,7 +90,7 @@ func startFlowControlledWTOrigin(t *testing.T) (*origin, *atomic.Int32) {
 	ln, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
 		Certificates: []tls.Certificate{testCert(t)}, NextProtos: []string{http3.NextProtoH3},
 		MinVersion: tls.VersionTLS13,
-	}, &quic.Config{EnableDatagrams: true, EnableStreamResetPartialDelivery: true})
+	}, listenerhttp3.QUICConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

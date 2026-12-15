@@ -13,7 +13,7 @@ bootstrap-graphite-demo:
 
 # the Gateway API / Ingress controller; GATEWAY_API_VERSION selects the
 # upstream CRD release and GATEWAY_API_CHANNEL standard or experimental
-GATEWAY_API_VERSION ?= v1.6.1
+GATEWAY_API_VERSION ?= v1.7.0
 GATEWAY_API_CHANNEL ?= standard
 GATEWAY_API_CRDS = https://github.com/kubernetes-sigs/gateway-api/releases/download/$(GATEWAY_API_VERSION)/$(GATEWAY_API_CHANNEL)-install.yaml
 

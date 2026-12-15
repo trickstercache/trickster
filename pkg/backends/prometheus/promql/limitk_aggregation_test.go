@@ -74,6 +74,12 @@ func TestParseLimitKAggregation(t *testing.T) {
 			wantGroup: AggregationGrouping{Labels: []string{"cluster name", "rack-name", "zone.name"}},
 		},
 		{
+			name: "dotted unquoted grouping label", query: "limitk by (zone.name) (2, up)",
+			wantFound: true, wantK: 2, wantInner: "up",
+			wantQuery: "limitk by (zone.name) (2, up)",
+			wantGroup: AggregationGrouping{Labels: []string{"zone.name"}},
+		},
+		{
 			name: "quoted comma", query: "limitk by (\"zone,name\") (2, up)",
 			wantFound: true, wantK: 2, wantInner: "up",
 			wantQuery: "limitk by (\"zone,name\") (2, up)",
@@ -125,7 +131,7 @@ func TestParseLimitKAggregation(t *testing.T) {
 		{name: "grouping leading comma", query: "limitk by (,job) (2, up)"},
 		{name: "grouping repeated comma", query: "limitk by (job,,instance) (2, up)"},
 		{name: "grouping missing comma", query: "limitk by (job instance) (2, up)"},
-		{name: "invalid unquoted grouping label", query: "limitk by (zone.name) (2, up)"},
+		{name: "invalid unquoted grouping label", query: "limitk by (zone-name) (2, up)"},
 		{name: "unterminated quoted grouping label", query: "limitk by (\"zone.name) (2, up)"},
 		{name: "invalid quoted grouping escape", query: "limitk by (\"zone\\qname\") (2, up)"},
 		{name: "empty quoted grouping label", query: "limitk by (\"\") (2, up)"},

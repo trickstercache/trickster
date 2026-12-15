@@ -898,8 +898,10 @@ func (t *translator) backendGroup(src ir.Source, ruleIndex int, namespace string
 		var policy, mode string
 		if reason == "" {
 			// the member's own policy is the last word on the routing mode, which decides
-			// whether the target can be reached at all
-			policy = t.policies.BindMember(src, ruleIndex, matches, target)
+			// whether the target can be reached at all; policies attach to a Service alone
+			if !target.Backend {
+				policy = t.policies.BindMember(src, ruleIndex, matches, target)
+			}
 			mode = t.routingModeOf(append(slices.Clone(governing), policy)...)
 			reason, why = unreachable(target, mode)
 		}
@@ -912,7 +914,11 @@ func (t *translator) backendGroup(src ir.Source, ruleIndex int, namespace string
 			m.Service = target
 			m.TLS = tls
 			m.Policy = policy
-			m.Session = t.serviceSession(target.Namespace, target.Name)
+			if target.Backend {
+				m.Session = t.backendSession(target)
+			} else {
+				m.Session = t.serviceSession(target.Namespace, target.Name)
+			}
 			m.Filters = t.dropUnreachableMirrors(src, m.Filters, mode, report)
 		}
 		g.Members = append(g.Members, m)
@@ -933,6 +939,9 @@ func (t *translator) resolveBackendRef(routeKind, routeNS string,
 ) (ir.ServiceTarget, *ir.BackendTLS, string, gwapiv1.RouteConditionReason) {
 	// A policy that cannot be honored makes the reference invalid, since
 	// connecting without the verification it asked for is worse.
+	if isBackendRef(ref) {
+		return t.resolveBackend(routeKind, routeNS, ref, transport)
+	}
 	out, reason, why := t.resolveService(routeKind, routeNS, ref, transport)
 	if reason != "" {
 		return out, nil, reason, why
@@ -1039,6 +1048,10 @@ func (t *translator) refTransport(routeNS string, ref gwapiv1.BackendObjectRefer
 	if moq {
 		return corev1.ProtocolUDP
 	}
+	if isBackendRef(ref) {
+		// the policies and ports read below are a Service's, which may share the XBackend's name
+		return corev1.ProtocolTCP
+	}
 	ns, name := translate.NamespaceOf(ref.Namespace, routeNS), string(ref.Name)
 	if t.policies.Provider(translate.TargetService, ns, name, "") == providers.MoQ {
 		return corev1.ProtocolUDP
@@ -1097,7 +1110,15 @@ func (t *translator) routingModeOf(names ...string) string {
 // unreachable explains why the routing mode cannot reach the target, or nothing when it can:
 // service routing dials the Service's name, which a headless Service's named target port is not on
 func unreachable(target ir.ServiceTarget, mode string) (string, gwapiv1.RouteConditionReason) {
-	if target.TargetPortName == "" || mode != kubecfg.RoutingModeService {
+	if mode != kubecfg.RoutingModeService {
+		return "", ""
+	}
+	if len(target.Selector) > 0 {
+		return fmt.Sprintf("XBackend %s/%s selects its endpoints by label, which needs the "+
+				"endpoint routing mode", target.Namespace, target.Name),
+			gwapiv1.RouteReasonUnsupportedValue
+	}
+	if target.TargetPortName == "" {
 		return "", ""
 	}
 	return fmt.Sprintf("headless service %s/%s names its target port %q, which service routing "+

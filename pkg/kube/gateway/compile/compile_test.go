@@ -633,6 +633,35 @@ func endpointOpts(t *testing.T) *kubecfg.Options {
 	return o
 }
 
+func TestCompileXBackendTargets(t *testing.T) {
+	// selected pods are discovered as a Service's endpoints are, by label and port number
+	m := endpointShape()
+	m.Backends[0].Members[0].Service = ir.ServiceTarget{
+		Backend: true, Namespace: "shop", Name: "web", Port: 8080, Scheme: ir.ProtocolHTTPS,
+		Selector: map[string]string{"app": "web"},
+	}
+	docs := emitted(t, m, endpointOpts(t))
+	require.Equal(t, &queryDoc{
+		Kind: do.KindPods, Namespace: "shop", Selector: map[string]string{"app": "web"},
+		Port: "8080", Scheme: do.SchemeHTTPS,
+	}, docs["kgw--httproute.shop.web_r0"].ALB.Discovery.Query)
+
+	// an external host is dialed directly in either mode, since no endpoints stand behind it
+	external := ir.ServiceTarget{
+		Backend: true, Namespace: "shop", Name: "api", Port: 8443, Scheme: ir.ProtocolHTTPS,
+		Hostname: "api.example.net",
+	}
+	require.Equal(t, "https://api.example.net:8443", ServiceURL(external))
+	for _, opts := range []*kubecfg.Options{endpointOpts(t), serviceOpts(t)} {
+		m = endpointShape()
+		m.Policies, m.Routes[0].Rules[0].Policy = nil, ""
+		m.Backends[0].Members[0].Service = external
+		front := emitted(t, m, opts)["kgw--httproute.shop.web_r0"]
+		require.Equal(t, "https://api.example.net:8443", front.OriginURL)
+		require.Nil(t, front.ALB)
+	}
+}
+
 func TestCompileEndpointMode(t *testing.T) {
 	// In endpoint mode a member is an ALB whose pool is discovered from the Service's
 	// EndpointSlices, cloned from a template carrying everything the origin would have

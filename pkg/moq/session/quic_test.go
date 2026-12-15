@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -38,6 +39,11 @@ func isRemoteReset(err error, code message.ResetCode) bool {
 
 func quicPair(t *testing.T) (session.Conn, session.Conn) {
 	t.Helper()
+	return quicPairWith(t, &quic.Config{EnableDatagrams: true, EnableStreamResetPartialDelivery: true})
+}
+
+func quicPairWith(t *testing.T, qc *quic.Config) (session.Conn, session.Conn) {
+	t.Helper()
 	key, cert, err := testtls.GetTestKeyAndCertWithNames("localhost")
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +53,6 @@ func quicPair(t *testing.T) (session.Conn, session.Conn) {
 		t.Fatal(err)
 	}
 	alpn := c22(t).ALPN()
-	qc := &quic.Config{EnableDatagrams: true, EnableStreamResetPartialDelivery: true}
 	ln, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
 		Certificates: []tls.Certificate{kp}, NextProtos: []string{alpn}, MinVersion: tls.VersionTLS13,
 	}, qc)
@@ -262,5 +267,45 @@ func overTransport(t *testing.T, cconn, sconn session.Conn, webTransport bool) {
 	<-cconn.Context().Done()
 	if ce, ok := errors.AsType[*session.CloseError](cconn.Cause()); !ok || !ce.Remote {
 		t.Errorf("connection cause %v", cconn.Cause())
+	}
+}
+
+func TestQUICAdapterReleasesStreamCredit(t *testing.T) {
+	// an endpoint shared with WebTransport requires release; the peer must still get past its stream limit
+	const limit, streams = 2, 4 * 2
+	cconn, sconn := quicPairWith(t, &quic.Config{
+		RequireStreamCreditRelease: true, MaxIncomingStreams: limit, MaxIncomingUniStreams: limit,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	for i := range streams {
+		us, err := cconn.OpenUniStreamSync(ctx)
+		if err != nil {
+			t.Fatalf("unidirectional stream %d: %v", i, err)
+		}
+		_ = us.Close()
+		urs, err := sconn.AcceptUniStream(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.ReadAll(urs); err != nil {
+			t.Fatal(err)
+		}
+		st, err := cconn.OpenStreamSync(ctx)
+		if err != nil {
+			t.Fatalf("bidirectional stream %d: %v", i, err)
+		}
+		_ = st.Close()
+		peer, err := sconn.AcceptStream(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = peer.Close()
+		if _, err = io.ReadAll(peer); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.ReadAll(st); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

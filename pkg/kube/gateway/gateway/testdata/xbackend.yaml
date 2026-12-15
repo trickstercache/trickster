@@ -1,0 +1,196 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: trickster
+spec:
+  controllerName: trickstercache.org/gateway-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: gw
+  namespace: shop
+spec:
+  gatewayClassName: trickster
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+---
+# pods selected by label, with a session kept on one of them
+apiVersion: gateway.networking.x-k8s.io/v1alpha1
+kind: XBackend
+metadata:
+  name: web
+  namespace: shop
+spec:
+  type: EndpointSelector
+  port:
+    number: 8080
+  endpointSelector:
+    matchLabels:
+      app: web
+  sessionPersistence:
+    type: Cookie
+    absoluteTimeout: 1h
+    cookie:
+      name: web
+      lifetimeType: Permanent
+---
+# an external host over TLS verified against the system roots
+apiVersion: gateway.networking.x-k8s.io/v1alpha1
+kind: XBackend
+metadata:
+  name: api
+  namespace: shop
+spec:
+  type: ExternalHostname
+  port:
+    number: 443
+  externalHostname:
+    hostname: api.example.net
+  tls:
+    mode: ServerOnly
+    validation:
+      hostname: api.example.net
+      wellKnownCACertificates: System
+---
+# cleartext HTTP/2 to selected pods
+apiVersion: gateway.networking.x-k8s.io/v1alpha1
+kind: XBackend
+metadata:
+  name: rpc
+  namespace: shop
+spec:
+  type: EndpointSelector
+  port:
+    number: 9000
+  protocol: H2C
+  endpointSelector:
+    matchLabels:
+      app: rpc
+      tier: backend
+---
+# a client certificate, which cannot be presented
+apiVersion: gateway.networking.x-k8s.io/v1alpha1
+kind: XBackend
+metadata:
+  name: mtls
+  namespace: shop
+spec:
+  type: ExternalHostname
+  port:
+    number: 443
+  externalHostname:
+    hostname: mtls.example.net
+  tls:
+    mode: ClientAndServer
+    clientCertificateRef:
+      name: client
+    validation:
+      hostname: mtls.example.net
+      wellKnownCACertificates: System
+---
+# a session an external host cannot keep; the host is still reached
+apiVersion: gateway.networking.x-k8s.io/v1alpha1
+kind: XBackend
+metadata:
+  name: ext
+  namespace: shop
+spec:
+  type: ExternalHostname
+  port:
+    number: 8080
+  externalHostname:
+    hostname: ext.example.net
+  sessionPersistence:
+    type: Cookie
+---
+# another namespace's, which no ReferenceGrant permits
+apiVersion: gateway.networking.x-k8s.io/v1alpha1
+kind: XBackend
+metadata:
+  name: web
+  namespace: other
+spec:
+  type: EndpointSelector
+  port:
+    number: 8080
+  endpointSelector:
+    matchLabels:
+      app: web
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop
+  namespace: shop
+  creationTimestamp: "2026-01-01T00:00:00Z"
+spec:
+  parentRefs:
+    - name: gw
+  hostnames:
+    - shop.example.com
+  rules:
+    - backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: web
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: api
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /rpc
+      backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: rpc
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mtls
+      backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: mtls
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /ext
+      backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: ext
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /missing
+      backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: missing
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /port
+      backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: web
+          port: 8080
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /other
+      backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: web
+          namespace: other

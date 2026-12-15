@@ -28,10 +28,12 @@ manifests, so what they do is what the chart does with its values applied.
 ## Installing the controller
 
 The Gateway API is an add-on, installed from its own release. Install the
-version the controller is built against (`sigs.k8s.io/gateway-api` in
+version the controller is built against, v1.7.0 (`sigs.k8s.io/gateway-api` in
 `go.mod`); the `standard` channel carries the `v1` kinds, and the
-`experimental` channel additionally carries HTTPRoute retries and the
-TCPRoute, TLSRoute and UDPRoute kinds. The `TricksterCachePolicy` definition
+`experimental` channel additionally carries session persistence, the
+TCPRoute, TLSRoute and UDPRoute kinds as this build reads them, and XBackend.
+[Required CRDs](./kubernetes-gateway.md#required-crds) has the detail, and
+what older CRDs lose. The `TricksterCachePolicy` definition
 ships in `deploy/kube/crds`. Both go in before the controller starts, since
 it probes for them once at startup:
 

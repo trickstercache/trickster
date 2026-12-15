@@ -18,7 +18,9 @@ package compile
 
 import (
 	"fmt"
+	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,6 +53,10 @@ func newMemberTarget(doc *document, g ir.BackendGroup, m ir.BackendMember,
 	case kubecfg.RoutingModeService:
 		return &memberTarget{front: origin, frontHandler: eff.handler()}, nil
 	case kubecfg.RoutingModeEndpoint:
+		if m.Service.Hostname != "" {
+			// an external host has no endpoints in the cluster to discover
+			return &memberTarget{front: origin, frontHandler: eff.handler()}, nil
+		}
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedRoutingMode, eff.routingMode)
 	}
@@ -68,6 +74,13 @@ func newMemberTarget(doc *document, g ir.BackendGroup, m ir.BackendMember,
 	query := &queryDoc{
 		Kind: do.KindEndpointSlices, Namespace: m.Service.Namespace,
 		Service: m.Service.Name, Port: m.Service.PortName,
+	}
+	if len(m.Service.Selector) > 0 {
+		// an XBackend's endpoints are the pods it selects, on the port it numbers
+		query = &queryDoc{
+			Kind: do.KindPods, Namespace: m.Service.Namespace,
+			Selector: m.Service.Selector, Port: strconv.Itoa(int(m.Service.Port)),
+		}
 	}
 	if m.Service.Scheme == ir.ProtocolHTTPS {
 		query.Scheme = do.SchemeHTTPS
@@ -199,7 +212,7 @@ func invalidBackend() *backendDoc {
 	}
 }
 
-// ServiceURL is the in-cluster URL of a Service port; a stream member's scheme is tcp or udp, and
+// ServiceURL is the in-cluster URL of a Service port, or an external XBackend's own; a stream member's scheme is tcp or udp, and
 // the listener relaying to it dials the host and port alone
 func ServiceURL(s ir.ServiceTarget) string {
 	scheme := s.Scheme
@@ -210,6 +223,9 @@ func ServiceURL(s ir.ServiceTarget) string {
 		Scheme: scheme,
 		Host: fmt.Sprintf("%s.%s.%s:%d",
 			s.Name, s.Namespace, clusterDomain, s.Port),
+	}
+	if s.Hostname != "" {
+		u.Host = net.JoinHostPort(s.Hostname, strconv.Itoa(int(s.Port)))
 	}
 	return u.String()
 }

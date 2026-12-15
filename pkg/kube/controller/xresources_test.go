@@ -38,7 +38,9 @@ func TestXWatchableKinds(t *testing.T) {
 	cs := kubefake.NewClientset()
 	cs.Resources = []*metav1.APIResourceList{{
 		GroupVersion: gatewayapi.XGroupVersion,
-		APIResources: []metav1.APIResource{{Name: gatewayapi.ResourceBackendTrafficPolicies}, {Name: "xmeshes"}},
+		APIResources: []metav1.APIResource{
+			{Name: gatewayapi.ResourceBackendTrafficPolicies}, {Name: gatewayapi.ResourceBackends}, {Name: "xmeshes"},
+		},
 	}}
 	allowed := true
 	var failure error
@@ -51,7 +53,7 @@ func TestXWatchableKinds(t *testing.T) {
 	c := &Controller{cfg: Config{Client: kube.NewFromClientset(cs), Options: kubecfg.New()}}
 	got, err := c.xWatchable()
 	require.NoError(t, err)
-	require.Equal(t, []string{gatewayapi.ResourceBackendTrafficPolicies}, got)
+	require.Equal(t, []string{gatewayapi.ResourceBackends, gatewayapi.ResourceBackendTrafficPolicies}, got)
 	allowed = false
 	got, err = c.xWatchable()
 	require.NoError(t, err)

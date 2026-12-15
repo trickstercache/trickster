@@ -407,7 +407,7 @@ func (c *Controller) xWatchable() ([]string, error) {
 	}
 	out := make([]string, 0, len(served))
 	for _, r := range served {
-		if r != gatewayapi.ResourceBackendTrafficPolicies {
+		if r != gatewayapi.ResourceBackendTrafficPolicies && r != gatewayapi.ResourceBackends {
 			continue
 		}
 		ok, err := gatewayapi.XWatchable(context.Background(), c.cfg.Client, r,

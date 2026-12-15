@@ -213,7 +213,7 @@ func Reference(src ir.Source) *corev1.ObjectReference {
 		apiVersion = gwapiv1.GroupVersion.String()
 	case ir.KindTCPRoute, ir.KindTLSRoute, ir.KindUDPRoute:
 		apiVersion = gwapiv1a2.GroupVersion.String()
-	case ir.KindBackendTrafficPolicy:
+	case ir.KindBackendTrafficPolicy, ir.KindBackend:
 		apiVersion = gwapix.GroupVersion.String()
 	case ir.KindIngress, ir.KindIngressClass:
 		apiVersion = netv1.SchemeGroupVersion.String()

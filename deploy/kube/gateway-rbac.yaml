@@ -23,10 +23,11 @@ rules:
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["referencegrants", "backendtlspolicies"]
     verbs: ["list", "watch"]
-  # the experimental group's XBackendTrafficPolicy, read for sessionPersistence
-  # where the cluster serves it; without the grant the kind is skipped
+  # the experimental group's XBackendTrafficPolicy, read for sessionPersistence,
+  # and XBackend, a backend a route names in place of a Service, where the
+  # cluster serves them; without the grant a kind is skipped
   - apiGroups: ["gateway.networking.x-k8s.io"]
-    resources: ["xbackendtrafficpolicies"]
+    resources: ["xbackendtrafficpolicies", "xbackends"]
     verbs: ["list", "watch"]
   - apiGroups: ["gateway.networking.k8s.io"]
     resources:
@@ -70,6 +71,11 @@ rules:
   # not granted, in the `service` routing mode the ConfigMap ships with.
   # - apiGroups: ["discovery.k8s.io"]
   #   resources: ["endpointslices"]
+  #   verbs: ["list", "watch"]
+  # And, in that mode, only where a route names an EndpointSelector XBackend,
+  # whose endpoints are the pods it selects.
+  # - apiGroups: [""]
+  #   resources: ["pods"]
   #   verbs: ["list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

@@ -73,6 +73,7 @@ const (
 	KindPublishedSvc    = "PublishedService"
 	kindBackendTLS      = ir.KindBackendTLSPolicy
 	kindBackendTraffic  = ir.KindBackendTrafficPolicy
+	kindBackend         = ir.KindBackend
 	eventAdd            = "add"
 	eventUpdate         = "update"
 	eventDelete         = "delete"
@@ -95,7 +96,7 @@ type Config struct {
 	// group version, where TCPRoute, TLSRoute and UDPRoute live; nil means all are
 	AlphaResources []string
 	// XResources are the resource names the cluster serves in the experimental x-k8s.io Gateway
-	// API group, where XBackendTrafficPolicy lives; nil means all are
+	// API group, where XBackendTrafficPolicy and XBackend live; nil means all are
 	XResources []string
 	// DynamicClient reads the cache policy resource; nil means the cluster does not serve it
 	// and no informer is built for it, since one would never sync
@@ -152,6 +153,7 @@ type scope struct {
 	grants     gwlisters.ReferenceGrantLister
 	backendTLS gwlisters.BackendTLSPolicyLister
 	traffic    gwlistersx.XBackendTrafficPolicyLister
+	backends   gwlistersx.XBackendLister
 	policies   *policyInformer
 
 	regs []registration
@@ -373,6 +375,11 @@ func (w *Watcher) buildScope(ns string, resync time.Duration) (*scope, error) {
 			inf := gw.Factory().Experimental().V1alpha1().XBackendTrafficPolicies()
 			s.traffic = inf.Lister()
 			informers = append(informers, kindInformer{kindBackendTraffic, inf.Informer()})
+		}
+		if w.servesX(gatewayapi.ResourceBackends) {
+			inf := gw.Factory().Experimental().V1alpha1().XBackends()
+			s.backends = inf.Lister()
+			informers = append(informers, kindInformer{kindBackend, inf.Informer()})
 		}
 		if w.servesAlpha(resourceTCPRoutes) {
 			inf := gw.Factory().Gateway().V1alpha2().TCPRoutes()

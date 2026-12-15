@@ -14,6 +14,31 @@ The Gateway API is optional at runtime. Its CRDs are an add-on that most
 clusters do not have, so the controller probes for the group at startup and,
 where it is absent, watches none of its kinds and serves Ingress alone.
 
+## Required CRDs
+
+This build reads the Gateway API as **v1.7.0** defines it, so install that
+release's CRDs. `make -C deploy/kube install-gateway-crds` applies them, with
+`GATEWAY_API_CHANNEL=standard` (the default) or `experimental`.
+
+| Channel | What it adds here |
+|---|---|
+| `standard` | GatewayClass, Gateway, HTTPRoute, GRPCRoute, ReferenceGrant and BackendTLSPolicy |
+| `experimental` | a rule's `sessionPersistence`; TCPRoute, TLSRoute and UDPRoute, which this build reads at `v1alpha2`, a version the standard channel does not serve; and the `gateway.networking.x-k8s.io` kinds `XBackend` and `XBackendTrafficPolicy` |
+
+The controller probes for each kind at startup and reads only the ones the
+cluster serves, so the standard channel alone is enough for everything but
+session persistence, stream routes and XBackend.
+
+CRDs older than v1.7.0 are not supported for session persistence. Releases
+before v1.7.0 spell its fields `sessionName` and `cookieConfig`, which v1.7.0
+replaced with `cookie.name`, `header.name` and `cookie`. An object stored
+under the older CRDs loses those fields when this build reads it: the session
+is still kept, but under a generated cookie or header name and with the
+default cookie lifetime, and nothing is reported, since the fields never
+reach the controller. Upgrade the CRDs, then rewrite each `sessionPersistence`
+in the new spelling. Everything outside session persistence reads the same
+under either release.
+
 ## What is claimed
 
 A GatewayClass belongs to this controller when its `spec.controllerName`
@@ -283,12 +308,70 @@ both shapes are served. The routing mode that decides is the one the route's
 policies leave in force (class parameters, route, rule, then the Service's
 own policy).
 
+A backendRef may also name an [XBackend](#xbackend) in place of a Service.
+
 A reference that cannot be resolved — unsupported kind, no permitting grant,
 Service or port absent — keeps its slot and its weight, and its share of the
 traffic answers with a fixed `500`, which is what the Gateway API requires.
 A rule with no usable reference answers `500` outright. Because Services are
 watched, creating the Service later heals the route. Several references
 become a weighted round-robin pool, apportioned exactly by integer weight.
+
+### XBackend
+
+Where the cluster serves the experimental
+`gateway.networking.x-k8s.io/v1alpha1` `XBackend`, an HTTPRoute or GRPCRoute
+backendRef, or a `RequestMirror` filter's, may name one:
+
+```yaml
+backendRefs:
+  - group: gateway.networking.x-k8s.io
+    kind: XBackend
+    name: web
+```
+
+The XBackend carries its own port in `spec.port.number`, so the backendRef
+sets none, and one that does is refused with `UnsupportedValue`. A reference
+into another namespace needs a ReferenceGrant there permitting the route's
+kind to `XBackend` in the `gateway.networking.x-k8s.io` group.
+
+| `spec.type` | Reached as |
+|---|---|
+| `ExternalHostname` | `externalHostname.hostname` on the port, dialed directly in either routing mode |
+| `EndpointSelector` | the running pods in the XBackend's namespace that carry every `endpointSelector.matchLabels` label, on the port; only in the [endpoint routing mode](#endpoint-routing-mode) |
+
+An `EndpointSelector` XBackend has no Service to dial, so in the `service`
+routing mode the reference is refused with `UnsupportedValue`. No Service is
+created for it: the pods are discovered directly, which needs the `pods`
+grant in [kubernetes-rbac.md](./kubernetes-rbac.md).
+
+An external host receives the `Host` header the client sent, as a Service
+does. Where it serves by its own name, add a `URLRewrite` filter whose
+`hostname` is that name.
+
+| Field | Lowered to |
+|---|---|
+| `tls.mode: None` (the default) | a cleartext connection |
+| `tls.mode: ServerOnly` | TLS verified by `tls.validation`, which reads as a [BackendTLSPolicy's](#backendtlspolicy) does, its CA references in the XBackend's namespace |
+| `tls.mode: ClientAndServer` | refused; a client certificate cannot be presented |
+| `protocol` unset, `HTTP`, `MCP` | HTTP, the version negotiated where the connection is TLS |
+| `protocol: HTTP11` | HTTP/1.1 in cleartext; refused over TLS, where the version is negotiated and cannot be pinned |
+| `protocol: H2C` | cleartext HTTP/2 by prior knowledge; refused with TLS |
+| `protocol: HTTP2`, `WSS` | require TLS |
+| `protocol: GRPC` | HTTP/2: negotiated over TLS, by prior knowledge in cleartext |
+| `protocol: TCP` | refused |
+| `sessionPersistence` | a session on the ALB that balances the selected pods; see [Session persistence](#session-persistence) |
+
+An XBackend that cannot be honored makes every reference to it invalid, which
+answers `500` as any unresolved reference does, and is reported once as a
+`Warning` Event on the XBackend. A `sessionPersistence` that cannot be kept
+is reported the same way and leaves the XBackend reachable without a session.
+
+A BackendTLSPolicy, an XBackendTrafficPolicy or a TricksterCachePolicy cannot
+target an XBackend, and a Service that shares its name lends it nothing.
+Stream routes and Ingress do not read the kind. Its status is not written
+back. The controller reads the kind only where it may list and watch it; see
+[kubernetes-rbac.md](./kubernetes-rbac.md).
 
 ### BackendTLSPolicy
 
@@ -416,10 +499,11 @@ included, and `timeouts.backendRequest` each attempt; a zero duration
 bounds nothing, and `backendRequest` may not exceed `request`. A request
 that runs out of either with no attempt answered is answered `504`. `retry`
 repeats an idempotent request after a connection failure and after a
-response whose status is in `codes`, `attempts` times (once when unset, at
-most ten), waiting `backoff` between attempts. The Gateway API defines no
-retry budget, so every eligible request is retried. A value the data plane
-cannot express makes the route not served. A rule's `sessionPersistence` is
+response whose status is in `codes`, `attempts` times, waiting `backoff`
+between attempts. `attempts` is once when unset, `0` disables retries, and a
+count above ten is served as ten, the most the data plane retries. The
+Gateway API defines no retry budget, so every eligible request is retried. A
+value the data plane cannot express makes the route not served. A rule's `sessionPersistence` is
 described next.
 
 ## Session persistence
@@ -433,10 +517,12 @@ or a request header, so any replica holding the same key honors it.
 |---|---|
 | `type: Cookie` (the default) | `sticky.mode: cookie` |
 | `type: Header` | `sticky.mode: header`: the token is issued in a response header, and the client sends it back in a request header of the same name |
-| `sessionName` | the cookie's or header's name |
+| `cookie.name` | the cookie's name |
+| `cookie.path` | `sticky.cookie.path`; the default is `/` |
+| `header.name` | the header's name |
 | `absoluteTimeout` | `sticky.ttl`; unset, a session has no absolute limit. A limit under one second is kept as one second, since a token keeps whole seconds |
-| `cookieConfig.lifetimeType: Session` (the default) | `sticky.cookie.lifetime: session`: the cookie has no `Max-Age` and ends with the browser session, while `absoluteTimeout` still ends the token |
-| `cookieConfig.lifetimeType: Permanent` | the cookie's `Max-Age` ends with the token |
+| `cookie.lifetimeType: Session` (the default) | `sticky.cookie.lifetime: session`: the cookie has no `Max-Age` and ends with the browser session, while `absoluteTimeout` still ends the token |
+| `cookie.lifetimeType: Permanent` | the cookie's `Max-Age` ends with the token |
 
 The Gateway API version this build reads has no idle timeout for a route's
 session, and the class's `sticky_ttl` and `sticky_idle` parameters do not
@@ -462,25 +548,26 @@ ALB is named for its route and its place among the route's rules, for each
 of the route's hostnames and listener ports, so renaming the route, or
 adding a rule, hostname or port ahead of it, renames the cookie and starts
 its sessions over. An unnamed header is `X-Trickster-Session`. A
-`sessionName` beginning `__Host-` or `__Secure-` makes the cookie always
-`Secure`, as a browser requires, so it works only over HTTPS.
+`cookie.name` beginning `__Host-` or `__Secure-` makes the cookie always
+`Secure`, as a browser requires, so it works only over HTTPS, and a
+`__Host-` cookie cannot set a path other than `/`.
 
 A named cookie is set by one generated ALB per host. A browser sends a
 host's cookies to every port and scheme it serves, and each rule and each
 listener port has an ALB of its own, whose tokens the others do not honor,
 so this holds across every rule and every listener, HTTP and HTTPS alike.
-When two rules set the same `sessionName` for a host they both serve, the
+When two rules set the same `cookie.name` for a host they both serve, the
 older route keeps it (within one route, the earlier rule), and the other is
 served without a session and told why. A rule served on two ports for one
 host, such as a route attached to both an HTTP and an HTTPS listener, keeps
-a named session on only one of them; leave `sessionName` unset there, so
+a named session on only one of them; leave `cookie.name` unset there, so
 that each port's ALB names a cookie of its own. A route served under
 several hostnames uses its name once per host, which is allowed. A
 `sessionPersistence` value that cannot be expressed is reported, and the
 rule is served without a session.
 
 Each of these problems is reported as a `Warning` Event with the reason
-`Rejected` on the route, or on the XBackendTrafficPolicy; the route's
+`Rejected` on the route, the XBackend or the XBackendTrafficPolicy; the route's
 `Accepted` condition does not change, since the rule is still served.
 
 A GRPCRoute rule's `sessionPersistence` is lowered the same way. gRPC
@@ -560,6 +647,17 @@ With neither set, each process keys its tokens with a random key of its own.
 A replica then refuses the others' tokens and moves the session, and a
 restart ends every session. That suits a single replica only, and Trickster
 logs a warning for each ALB that issues tokens with such a key.
+
+### XBackend sessions
+
+The Gateway API v1.7.0 deprecates `sessionPersistence` on a route rule and on
+an XBackendTrafficPolicy in favor of an [XBackend's](#xbackend). All three
+are honored. An `EndpointSelector` XBackend's `sessionPersistence` applies to
+every backendRef naming it, lowered as above onto the ALB that balances its
+pods, and its token names the pod. A named cookie is claimed per backendRef
+and host as a rule's is, and a rule's own `sessionPersistence` takes
+precedence, as over a Service's traffic policy. An `ExternalHostname`
+XBackend has one address and keeps no session; one that asks is reported.
 
 ### XBackendTrafficPolicy
 
@@ -783,6 +881,10 @@ serving. The controller's
 service account needs `endpointslices` list and watch for it; see
 [kubernetes-rbac.md](./kubernetes-rbac.md).
 
+An `EndpointSelector` [XBackend](#xbackend) has no EndpointSlices. Its pool
+is the running pods its labels select, ready or draining as their own
+conditions say, which needs `pods` list and watch instead.
+
 `health_mode` decides how a discovered member is judged healthy:
 `provider` (the default) trusts the EndpointSlice's readiness, which is
 what the pod's own readiness probe already established; `probe` runs an
@@ -951,7 +1053,10 @@ GatewayClass ([kubernetes-deploy.md](./kubernetes-deploy.md#ports-and-addresses)
 The suite at the version this build pins has no session persistence tests,
 and names no feature for it, so `sessionPersistence` is outside the report.
 The kind scenario `TestGatewaySessionPersistenceKind` covers it instead,
-with a cookie and a header session over two Services.
+with a cookie and a header session over two Services. XBackend is likewise
+outside the report; the kind scenario `TestGatewayXBackendKind` covers it,
+with pods selected by label, a session kept on one of them, and an external
+hostname.
 
 The report lists the extended features claimed. They cover query parameter,
 method and port matching, request and response header modification on rules
@@ -972,6 +1077,8 @@ WebSocket and h2c backend protocols.
 | Multiple `RequestMirror` filters on one rule | A rule carries one mirror |
 | `BackendTLSPolicy` status, `subjectAltNames` | The policy is honored; its status is not written back and `subjectAltNames` is refused |
 | A `TLS` listener in `Terminate` mode | Not served; `Passthrough` only |
+| `XBackend` status, `tls.mode: ClientAndServer`, `protocol: TCP`, `HTTP11` over TLS | The XBackend is otherwise honored; its status is not written back, and the refused values make its references invalid |
+| `XBackend` on stream routes and Ingress, or as a policy `targetRef` | Not read; see [XBackend](#xbackend) |
 | `XBackendTrafficPolicy` status and `retryConstraint` | Its `sessionPersistence` is honored; its status is not written back and `retryConstraint` is ignored |
 | `sessionPersistence` in the `service` routing mode | Kept only on a rule with several backendRefs, and then on the Service alone; see [Session persistence](#session-persistence) |
 | Rate limiting | Rate-limit at the load balancer in front, or at the origin |

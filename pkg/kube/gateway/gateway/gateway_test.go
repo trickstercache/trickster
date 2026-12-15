@@ -110,6 +110,7 @@ type cache struct {
 	grants     []*gwapiv1.ReferenceGrant
 	policies   []*gwapiv1.BackendTLSPolicy
 	traffic    []*gwapix.XBackendTrafficPolicy
+	backends   []*gwapix.XBackend
 	cachePols  []*cachepolicy.CachePolicy
 	services   map[string]*corev1.Service
 	secrets    map[string]*corev1.Secret
@@ -137,6 +138,8 @@ func (c *cache) ReferenceGrants() []*gwapiv1.ReferenceGrant { return c.grants }
 func (c *cache) BackendTLSPolicies() []*gwapiv1.BackendTLSPolicy {
 	return c.policies
 }
+
+func (c *cache) Backends() []*gwapix.XBackend { return c.backends }
 
 func (c *cache) BackendTrafficPolicies() []*gwapix.XBackendTrafficPolicy {
 	return c.traffic
@@ -276,6 +279,8 @@ func load(t *testing.T, path string) *cache {
 			c.policies = append(c.policies, o)
 		case *gwapix.XBackendTrafficPolicy:
 			c.traffic = append(c.traffic, o)
+		case *gwapix.XBackend:
+			c.backends = append(c.backends, o)
 		case *corev1.Service:
 			c.services[o.Namespace+"/"+o.Name] = o
 		case *corev1.Secret:
@@ -2866,6 +2871,20 @@ func TestTranslateTimeoutsAndRetry(t *testing.T) {
 	require.Nil(t, rules[2].Timeouts)
 	require.Nil(t, rules[2].Retry)
 
+	// zero attempts disables retries, and a count past the data plane's ceiling is served at the ceiling
+	for attempts, want := range map[int]*ir.RuleRetry{
+		0: nil, po.MaxRetryAttempts + 90: {Codes: []int{500}, Attempts: po.MaxRetryAttempts},
+	} {
+		model, problems := mutateRoute(t, func(hr *gwapiv1.HTTPRoute) {
+			hr.Spec.Rules[0].Retry = &gwapiv1.HTTPRouteRetry{
+				Attempts: &attempts, Codes: []gwapiv1.HTTPRouteRetryStatusCode{500},
+			}
+		})
+		require.Empty(t, problems)
+		require.Len(t, model.Routes, 1)
+		require.Equal(t, want, model.Routes[0].Rules[0].Retry, "attempts %d", attempts)
+	}
+
 	// values the API cannot express are refused with the route
 	for _, tc := range []struct {
 		name string
@@ -2880,10 +2899,10 @@ func TestTranslateTimeoutsAndRetry(t *testing.T) {
 			d := gwapiv1.Duration("soon")
 			r.Timeouts = &gwapiv1.HTTPRouteTimeouts{Request: &d}
 		}, "timeouts.request: not a valid duration"},
-		{"too many attempts", func(r *gwapiv1.HTTPRouteRule) {
-			n := 99
+		{"negative attempts", func(r *gwapiv1.HTTPRouteRule) {
+			n := -1
 			r.Retry = &gwapiv1.HTTPRouteRetry{Attempts: &n}
-		}, "retry.attempts must be between 1 and"},
+		}, "retry.attempts must not be negative"},
 		{"bad code", func(r *gwapiv1.HTTPRouteRule) {
 			r.Retry = &gwapiv1.HTTPRouteRetry{Codes: []gwapiv1.HTTPRouteRetryStatusCode{42}}
 		}, "retry.codes must be valid HTTP status codes"},

@@ -25,6 +25,7 @@ instance does not need them.
 | `gateway.networking.k8s.io` | `referencegrants` | list, watch | Namespaced | Permitting cross-namespace Service and Secret references |
 | `gateway.networking.k8s.io` | `backendtlspolicies` | list, watch | Namespaced | TLS to backends; only in a cluster whose Gateway API serves the kind |
 | `gateway.networking.x-k8s.io` | `xbackendtrafficpolicies` | list, watch | Namespaced | Session persistence a Service asks for; only in a cluster that serves the experimental kind |
+| `gateway.networking.x-k8s.io` | `xbackends` | list, watch | Namespaced | Backends a route names in place of a Service, and the session persistence they ask for; only in a cluster that serves the experimental kind |
 | `networking.k8s.io` | `ingressclasses` | list, watch | Cluster | Deciding which classes name this controller, and which is the cluster default |
 | `networking.k8s.io` | `ingresses` | get, list, watch | Namespaced | Hosts, paths, backends, TLS references; `get` as above |
 | (core) | `services` | list, watch | Namespaced | Resolving backend references to an address and port; also in `published_service`'s namespace, for its addresses |
@@ -32,6 +33,7 @@ instance does not need them.
 | (core) | `configmaps` | list, watch | Namespaced | A GatewayClass's `parametersRef` and a BackendTLSPolicy's CA bundle; only in a cluster serving the Gateway API |
 | (core) | `namespaces` | list, watch | Cluster | When `namespace_selector` is configured, or the cluster serves the Gateway API |
 | `discovery.k8s.io` | `endpointslices` | list, watch | Namespaced | Only with `routing_mode: endpoint`: the generated discoverer reads the endpoints of every referenced Service over the controller's connection |
+| (core) | `pods` | list, watch | Namespaced | Only with `routing_mode: endpoint` and a route naming an `EndpointSelector` XBackend: the generated discoverer reads the pods it selects |
 | `trickstercache.org` | `trickstercachepolicies` | get, list, watch | Namespaced | Caching policy on Gateways, routes and Services; only in a cluster that serves the resource, and `get` as above |
 
 The `gateway.networking.k8s.io` grants are needed only in a cluster that
@@ -66,18 +68,19 @@ kinds, so a cluster may serve the group without it. The controller reads the
 served resources at startup and builds the informer only where the kind is
 served; a policy on a cluster without it is simply never seen.
 
-`xbackendtrafficpolicies` is in the Gateway API's experimental
+`xbackendtrafficpolicies` and `xbackends` are in the Gateway API's experimental
 `gateway.networking.x-k8s.io` group, installed by its experimental channel.
-Before building its informer, the controller asks the API server whether it
+Before building either informer, the controller asks the API server whether it
 may list and watch the kind in every watched namespace. It asks with a
 `SelfSubjectAccessReview`, which Kubernetes' default `system:basic-user` role
 lets every authenticated identity create, so that needs no grant here. Where
 the answer is no, it
 logs a warning and never reads the kind, rather than waiting on an informer
 that would never sync. A review that fails is treated as a refusal. An
-upgrade that keeps an older Role therefore starts, and the kind's
-`sessionPersistence` is ignored until the grant is added and the controller
-restarts, since it asks only at startup.
+upgrade that keeps an older Role therefore starts, and the kind is not read
+until the grant is added and the controller restarts, since it asks only at
+startup: a traffic policy's `sessionPersistence` is ignored, and a backendRef
+naming an XBackend is reported as not found.
 
 `trickstercachepolicies` is this project's own custom resource
 ([kubernetes-cache-policy.md](./kubernetes-cache-policy.md)), installed from
@@ -93,7 +96,9 @@ service account then also needs the `endpointslices` grant above in every
 namespace whose Services routes reference, exactly as a hand-configured
 discoverer would; see the RBAC section of
 [alb-autodiscovery.md](./alb-autodiscovery.md). In the `service` routing
-mode it is not needed.
+mode it is not needed. An `EndpointSelector` XBackend's endpoints are its
+pods rather than EndpointSlices, so a route naming one needs `pods` list and
+watch in the XBackend's namespace the same way.
 
 ## Cluster writes
 

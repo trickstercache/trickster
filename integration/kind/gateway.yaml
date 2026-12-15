@@ -114,7 +114,8 @@ metadata:
 ---
 # Cluster-scoped, since this controller watches every namespace: the
 # conformance suite creates its own. The grants follow docs/kubernetes-rbac.md;
-# endpointslices are absent because the service routing mode never reads them.
+# endpointslices are absent because the service routing mode never reads them,
+# and pods are read for the XBackend scenario's endpoint-mode class alone.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -127,7 +128,7 @@ rules:
     resources: ["referencegrants", "backendtlspolicies"]
     verbs: ["list", "watch"]
   - apiGroups: ["gateway.networking.x-k8s.io"]
-    resources: ["xbackendtrafficpolicies"]
+    resources: ["xbackendtrafficpolicies", "xbackends"]
     verbs: ["list", "watch"]
   - apiGroups: ["gateway.networking.k8s.io"]
     resources:
@@ -149,7 +150,7 @@ rules:
     resources: ["ingresses/status"]
     verbs: ["update"]
   - apiGroups: [""]
-    resources: ["services", "secrets", "configmaps", "namespaces"]
+    resources: ["services", "secrets", "configmaps", "namespaces", "pods"]
     verbs: ["list", "watch"]
   - apiGroups: [""]
     resources: ["events"]
@@ -539,8 +540,9 @@ spec:
         - name: webecho-canary
           port: 80
       sessionPersistence:
-        sessionName: gw-session
         type: Cookie
+        cookie:
+          name: gw-session
     - matches:
         - path:
             type: PathPrefix
@@ -551,8 +553,9 @@ spec:
         - name: webecho-canary
           port: 80
       sessionPersistence:
-        sessionName: X-Gw-Session
         type: Header
+        header:
+          name: X-Gw-Session
 ---
 # WebSocket echo, large bodies and cacheable responses; the policy below
 # makes the route cache what go-httpbin says may be cached
@@ -617,3 +620,99 @@ spec:
     - backendRefs:
         - name: prometheus
           port: 9090
+---
+# XBackend scenario: a second class in the endpoint routing mode, since an
+# EndpointSelector XBackend has no Service to dial, and a Gateway of it that
+# merges onto the edge Gateway's HTTP port
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: trickster-endpoint
+spec:
+  controllerName: trickstercache.org/gateway-controller
+  parametersRef:
+    group: ""
+    kind: ConfigMap
+    name: trickster-gateway-endpoint-params
+    namespace: trickster-it
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trickster-gateway-endpoint-params
+  namespace: trickster-it
+data:
+  routing_mode: endpoint
+  sticky_secret: trickster-sticky-key
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge-endpoint
+  namespace: trickster-it
+spec:
+  gatewayClassName: trickster-endpoint
+  listeners:
+    - name: http
+      port: 9080
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+# the webecho pods by label, with a session kept on one of them
+apiVersion: gateway.networking.x-k8s.io/v1alpha1
+kind: XBackend
+metadata:
+  name: webecho-pods
+  namespace: trickster-it
+spec:
+  type: EndpointSelector
+  port:
+    number: 80
+  endpointSelector:
+    matchLabels:
+      app: webecho
+  sessionPersistence:
+    type: Cookie
+    cookie:
+      name: xb-session
+---
+# go-httpbin by a hostname rather than as a Service; the cluster's search
+# domains resolve it, and the kind forbids only a .cluster.local suffix
+apiVersion: gateway.networking.x-k8s.io/v1alpha1
+kind: XBackend
+metadata:
+  name: httpbin-host
+  namespace: trickster-it
+spec:
+  type: ExternalHostname
+  port:
+    number: 8080
+  externalHostname:
+    hostname: httpbin.trickster-it.svc
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: xbackend
+  namespace: trickster-it
+spec:
+  parentRefs:
+    - name: edge-endpoint
+      sectionName: http
+  hostnames:
+    - xbackend.example.com
+  rules:
+    - backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: webecho-pods
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /get
+      backendRefs:
+        - group: gateway.networking.x-k8s.io
+          kind: XBackend
+          name: httpbin-host

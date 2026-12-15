@@ -341,7 +341,8 @@ func TestMergeQUIC(t *testing.T) {
 		m(nil),
 		m(&quic.Config{
 			MaxIdleTimeout: 2 * time.Minute, MaxIncomingUniStreams: 1000, KeepAlivePeriod: 10 * time.Second,
-			EnableStreamResetPartialDelivery: true, HandshakeIdleTimeout: 3 * time.Second,
+			EnableStreamResetPartialDelivery: true, RequireStreamCreditRelease: true,
+			HandshakeIdleTimeout: 3 * time.Second,
 			InitialStreamReceiveWindow: 1 << 16, InitialConnectionReceiveWindow: 1 << 17,
 			MaxConnectionReceiveWindow: 1 << 22,
 		}),
@@ -354,7 +355,7 @@ func TestMergeQUIC(t *testing.T) {
 		t.Errorf("streams %d/%d", out.MaxIncomingStreams, out.MaxIncomingUniStreams)
 	case out.KeepAlivePeriod != 10*time.Second:
 		t.Errorf("keep-alive %v", out.KeepAlivePeriod)
-	case !out.EnableDatagrams || !out.EnableStreamResetPartialDelivery:
+	case !out.EnableDatagrams || !out.EnableStreamResetPartialDelivery || !out.RequireStreamCreditRelease:
 		t.Error("a feature one member needs should be enabled")
 	case out.Allow0RTT:
 		t.Error("0-RTT should never be accepted")
